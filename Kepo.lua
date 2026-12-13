@@ -5535,7 +5535,7 @@ local function detectBibitIds()
     end
 
     for _, c in pairs(best) do add(c.id) end
-    SiramState.Diag = { cands = candCount, plots = #plotPositions, minD = math.sqrt(minD), name = minName, folder = folder ~= nil }
+    SiramState.Diag = { count = #ids, cands = candCount, plots = #plotPositions, minD = math.sqrt(minD), name = minName, folder = folder ~= nil }
     return ids
 end
 
@@ -5686,7 +5686,7 @@ local function startSiram()
             end
 
             if #SiramState.Ids == 0 then
-                if os.clock() - lastDiag >= 10 then
+                if os.clock() - lastDiag >= 10 and ((SiramState.Diag or {}).count or 0) == 0 then
                     lastDiag = os.clock()
                     local d = SiramState.Diag or {}
                     if d.folder == false then
@@ -5728,11 +5728,7 @@ local function startSiram()
                 end
 
                 -- buang bibit yang gagal 2x berturut-turut (akan dicek ulang saat scan berikutnya)
-                local kept = {}
-                for _, id in ipairs(SiramState.Ids) do
-                    if (SiramState.Fails[id] or 0) < 2 then table.insert(kept, id) end
-                end
-                SiramState.Ids = kept
+                local kept = SiramState.Ids
 
                 if okCount == 0 and lastErr then
                     setSiramLabel("⚠ " .. tostring(lastErr))
