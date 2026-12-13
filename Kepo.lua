@@ -5446,7 +5446,7 @@ PlantBtnGrad.Color = ColorSequence.new({
 local siramRF = nil
 local SiramState = {
     Running = false, Thread = nil, Ids = {}, Fails = {},
-    Ok = 0, Interval = 0.2, LastStatus = "IDLE", Pending = {}, Cool = {},
+    Ok = 0, Interval = 0.2, LastStatus = "IDLE",
 }
 local BIBIT_TOOL_KEYWORD = "waterspray"
 
@@ -5472,7 +5472,6 @@ local function detectBibitIds()
         end
     end
 
-    -- Titik tanam (Vector3) dari LAHAN_LIST: hanya bibit di dekat titik ini yang disiram
     local plotPositions = {}
     for _, plots in pairs(LAHAN_LIST) do
         for _, p in ipairs(plots) do
@@ -5483,51 +5482,33 @@ local function detectBibitIds()
 
     local radius = PlantConfig.PLOT_DETECT_RADIUS or 8
     local r2 = radius * radius
-    local function nearestPlot(pos)
-        local bestI, bestD = nil, math.huge
-        for i, p in ipairs(plotPositions) do
+    local function nearPlot(pos)
+        for _, p in ipairs(plotPositions) do
             local dx, dz = pos.X - p.X, pos.Z - p.Z
-            local d = dx * dx + dz * dz
-            if d < bestD then bestD, bestI = d, i end
+            if dx * dx + dz * dz <= r2 then return true end
         end
-        if bestI and bestD <= r2 then return bestI, bestD end
-        return nil, nil
+        return false
     end
 
-
-    local folder = workspace:FindFirstChild("TanamLokal")
-    if not folder then
-        SiramState.Diag = { cands = 0, plots = #plotPositions, minD = -1, folder = false }
-        return ids
-    end
-    local source = folder:GetDescendants()
     local char = LocalPlayer.Character
     local n = 0
-    local candCount, minD, minName = 0, math.huge, nil
-    for _, obj in ipairs(source) do
+    for _, obj in ipairs(getWorldDescendants()) do
         n += 1
         if n % 2000 == 0 then task.wait() end
-        local isCand
-        if folder then
-            isCand = obj:IsA("Model") and string.sub(string.lower(obj.Name), 1, 5) == "cabai"
-        else
-            isCand = obj:IsA("BasePart") or obj:IsA("Model")
-        end
-        if isCand and not (char and obj:IsDescendantOf(char)) then
+        if (obj:IsA("BasePart") or obj:IsA("Model")) and not (char and obj:IsDescendantOf(char)) then
             local pos = obj:IsA("BasePart") and obj.Position or obj:GetPivot().Position
-            candCount += 1
-            for _, p in ipairs(plotPositions) do
-                local dd = (pos.X - p.X) ^ 2 + (pos.Z - p.Z) ^ 2
-                if dd < minD then minD, minName = dd, obj.Name end
-            end
-            local pi, pd = nearestPlot(pos)
-            if pi then
-                add(obj)
+            if pos and nearPlot(pos) then
+                add(bibitIdFromName(obj.Name))
+                for k, v in pairs(obj:GetAttributes()) do
+                    local lk = string.lower(tostring(k))
+                    if type(v) == "string" and v ~= "" and (string.find(lk, "bibit", 1, true)
+                        or string.find(lk, "seed", 1, true) or string.find(lk, "tanam", 1, true)) then
+                        add(v)
+                    end
+                end
             end
         end
     end
-
-    SiramState.Diag = { count = #ids, cands = candCount, plots = #plotPositions, minD = math.sqrt(minD), name = minName, folder = folder ~= nil }
     return ids
 end
 
@@ -5556,65 +5537,17 @@ local function equipWaterspray()
 end
 
 -- Siram: pegang Waterspray dulu, lalu TanamService.RF.Siram(ID_BIBIT)
--- Ringkas isi respon server untuk ditampilkan / dicatat
-local function summarizeResp(v)
-    if type(v) ~= "table" then return tostring(v) end
-    local parts, n = {}, 0
-    for k, x in pairs(v) do
-        n += 1
-        if n > 5 then break end
-        table.insert(parts, tostring(k) .. "=" .. tostring(x))
-    end
-    return "{" .. table.concat(parts, ", ") .. "}"
-end
-
 local function siramInvoke(id)
     if not equipWaterspray() then return false, "Waterspray tidak ada di tas" end
     siramRF = siramRF or resolvePlantRemote("Siram")
     if not siramRF then return false, "remote Siram tidak ditemukan" end
     local ok, res = pcall(function() return siramRF:InvokeServer(id) end)
     if not ok then return false, tostring(res) end
-
-    -- normalisasi bentuk respon: true, {ok=true}, {success=true}, atau {{ok=true}}
-    local data = res
-    if type(data) == "table" and data.ok == nil and data.success == nil and type(data[1]) == "table" then
-        data = data[1]
+    if type(res) == "table" and res.ok == nil and type(res[1]) == "table" then res = res[1] end
+    if type(res) == "table" and res.ok == true then
+        return true, res.tumbuh == true
     end
-    local success = (data == true)
-        or (type(data) == "table" and (data.ok == true or data.success == true))
-    if success then
-        return true, (type(data) == "table" and data.tumbuh == true)
-    end
-
-    -- gagal: catat respon asli sekali untuk diagnosis, lalu kembalikan pesannya
-    if not SiramState.LoggedResp and not (type(data) == "table" and data.ok == false) then
-        SiramState.LoggedResp = true
-        warn("[Siram] respon server tidak dikenali: " .. summarizeResp(res) .. " | id=" .. tostring(id))
-    end
-    local msg = (type(data) == "table" and (data.message or data.msg or data.reason)) or summarizeResp(data)
-    return false, "respon: " .. tostring(msg)
-end
-
--- Siram satu bibit: ID pendek dulu, kalau ditolak coba UUID penuh sekali
--- Dekatkan karakter ke bibit sebelum siram (server bisa mengecek jarak), lalu kirim instance bibit
-local function trySiram(id)
-    if (SiramState.Cool[id] or 0) > os.clock() then
-        return false, "jeda setelah ditolak"
-    end
-    local ok, info = siramInvoke(id)
-    if not ok then SiramState.Cool[id] = os.clock() + 10 end
-    -- log 10 percobaan pertama: hasil server dan tool yang sedang dipegang (untuk dibandingkan dengan siram manual)
-    SiramState.DebugCount = (SiramState.DebugCount or 0) + 1
-    if SiramState.DebugCount <= 10 then
-        local char = LocalPlayer.Character
-        local tool = char and char:FindFirstChildOfClass("Tool")
-        print(string.format("[Siram] #%d %s -> ok=%s info=%s | tool=%s",
-            SiramState.DebugCount,
-            typeof(id) == "Instance" and id.Name or tostring(id),
-            tostring(ok), tostring(info),
-            tool and tool.Name or "tidak ada"))
-    end
-    return ok, info
+    return false, "respon tidak sesuai"
 end
 
 -- Card Auto Siram
@@ -5668,46 +5601,28 @@ local function startSiram()
     SiramBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
     SiramState.Thread = task.spawn(function()
         local lastDetect = -999
-        local lastDiag = -999
         while SiramState.Running and isScriptRunning do
-            -- tambahkan bibit baru (tanaman yang baru ditanam) maksimal tiap 30 detik
-            -- baca ulang bibit yang ada sekarang (tiap 30 detik)
             if os.clock() - lastDetect >= 30 then
                 lastDetect = os.clock()
-                SiramState.Ids = detectBibitIds()
+                local seen = {}
+                for _, id in ipairs(SiramState.Ids) do seen[id] = true end
+                for _, id in ipairs(detectBibitIds()) do
+                    if not seen[id] then
+                        seen[id] = true
+                        SiramState.Fails[id] = 0
+                        table.insert(SiramState.Ids, id)
+                    end
+                end
             end
 
             if #SiramState.Ids == 0 then
-                if os.clock() - lastDiag >= 10 and ((SiramState.Diag or {}).count or 0) == 0 then
-                    lastDiag = os.clock()
-                    local d = SiramState.Diag or {}
-                    if d.folder == false then
-                        print("[Siram] folder workspace.TanamLokal tidak ditemukan")
-                    else
-                        print(string.format("[Siram] 0 bibit dalam radius %d studs dari %d titik tanam. Model Cabai di TanamLokal: %d, jarak terdekat: %.1f studs (%s)",
-                            PlantConfig.PLOT_DETECT_RADIUS or 8, d.plots or 0, d.cands or 0, d.minD or -1, tostring(d.name or "-")))
-                    end
-                end
-                if #SiramState.Pending > 0 then
-                    -- ID muncul setelah disiram: coba siram TitikTanam langsung, lalu scan ulang
-                    equipWaterspray()
-                    for _, inst in ipairs(SiramState.Pending) do
-                        if not (SiramState.Running and isScriptRunning) then break end
-                        if inst.Parent then
-                            siramInvoke(inst)
-                        end
-                        task.wait(0.05)
-                    end
-                    lastDetect = -999
-                    setSiramLabel(string.format("🌱 %d TitikTanam menunggu ID setelah disiram", #SiramState.Pending))
-                end
+                setSiramLabel("🔎 Mencari bibit di lahan...")
                 task.wait(1)
             else
                 local lastErr, okCount = nil, 0
-                -- siram SEMUA bibit, bergiliran
                 for _, id in ipairs(SiramState.Ids) do
                     if not (SiramState.Running and isScriptRunning) then break end
-                    local ok, info = trySiram(id)
+                    local ok, info = siramInvoke(id)
                     if ok then
                         SiramState.Ok += 1
                         okCount += 1
@@ -5719,8 +5634,11 @@ local function startSiram()
                     task.wait(0.05)
                 end
 
-                -- buang bibit yang gagal 2x berturut-turut (akan dicek ulang saat scan berikutnya)
-                local kept = SiramState.Ids
+                local kept = {}
+                for _, id in ipairs(SiramState.Ids) do
+                    if (SiramState.Fails[id] or 0) < 5 then table.insert(kept, id) end
+                end
+                SiramState.Ids = kept
 
                 if okCount == 0 and lastErr then
                     setSiramLabel("⚠ " .. tostring(lastErr))
