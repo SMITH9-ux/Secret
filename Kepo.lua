@@ -5494,13 +5494,6 @@ local function detectBibitIds()
         return nil, nil
     end
 
-    -- satu titik tanam = satu bibit (model): simpan kandidat paling dekat per titik
-    local best = {}
-    local function consider(pi, pd, id)
-        if not id or id == "" then return end
-        local cur = best[pi]
-        if not cur or pd < cur.d then best[pi] = { id = id, d = pd } end
-    end
 
     local folder = workspace:FindFirstChild("TanamLokal")
     if not folder then
@@ -5529,12 +5522,11 @@ local function detectBibitIds()
             end
             local pi, pd = nearestPlot(pos)
             if pi then
-                consider(pi, pd, obj)
+                add(obj)
             end
         end
     end
 
-    for _, c in pairs(best) do add(c.id) end
     SiramState.Diag = { count = #ids, cands = candCount, plots = #plotPositions, minD = math.sqrt(minD), name = minName, folder = folder ~= nil }
     return ids
 end
@@ -5679,8 +5671,8 @@ local function startSiram()
         local lastDiag = -999
         while SiramState.Running and isScriptRunning do
             -- tambahkan bibit baru (tanaman yang baru ditanam) maksimal tiap 30 detik
-            -- baca ulang bibit yang ada sekarang (dibatasi 2 detik agar tidak membebani game)
-            if os.clock() - lastDetect >= 2 then
+            -- baca ulang bibit yang ada sekarang (tiap 30 detik)
+            if os.clock() - lastDetect >= 30 then
                 lastDetect = os.clock()
                 SiramState.Ids = detectBibitIds()
             end
