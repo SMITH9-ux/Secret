@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Daftar key -->
+    <record id="view_keysystem_key_tree" model="ir.ui.view">
+        <field name="name">keysystem.key.tree</field>
+        <field name="model">keysystem.key</field>
+        <field name="arch" type="xml">
+            <list string="Key Lisensi" decoration-danger="state == 'revoked' or state == 'expired'" decoration-success="state == 'active'">
+                <field name="key_preview"/>
+                <field name="state" widget="badge"/>
+                <field name="hwid"/>
+                <field name="expires_at"/>
+                <field name="last_used"/>
+                <field name="note"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Form key -->
+    <record id="view_keysystem_key_form" model="ir.ui.view">
+        <field name="name">keysystem.key.form</field>
+        <field name="model">keysystem.key</field>
+        <field name="arch" type="xml">
+            <form string="Key Lisensi">
+                <header>
+                    <button name="action_reset_hwid" type="object" string="Reset HWID" class="btn-secondary"/>
+                    <button name="action_revoke" type="object" string="Cabut" class="btn-danger"
+                            invisible="revoked"/>
+                    <button name="action_restore" type="object" string="Aktifkan Kembali" class="btn-primary"
+                            invisible="not revoked"/>
+                    <field name="state" widget="statusbar" statusbar_visible="active,revoked,expired"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="key_preview"/>
+                            <field name="revoked" readonly="1"/>
+                            <field name="expires_at"/>
+                            <field name="note"/>
+                        </group>
+                        <group>
+                            <field name="hwid"/>
+                            <field name="bound_at"/>
+                            <field name="last_used"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- Search -->
+    <record id="view_keysystem_key_search" model="ir.ui.view">
+        <field name="name">keysystem.key.search</field>
+        <field name="model">keysystem.key</field>
+        <field name="arch" type="xml">
+            <search string="Cari Key">
+                <field name="key_preview"/>
+                <field name="note"/>
+                <field name="hwid"/>
+                <filter name="active" string="Aktif" domain="[('state','=','active')]"/>
+                <filter name="revoked" string="Dicabut" domain="[('state','=','revoked')]"/>
+                <filter name="expired" string="Kedaluwarsa" domain="[('state','=','expired')]"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_keysystem_key" model="ir.actions.act_window">
+        <field name="name">Key Lisensi</field>
+        <field name="res_model">keysystem.key</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_keysystem_key_search"/>
+    </record>
+
+    <!-- Wizard generate -->
+    <record id="view_keysystem_generate_wizard_form" model="ir.ui.view">
+        <field name="name">keysystem.generate.wizard.form</field>
+        <field name="model">keysystem.generate.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Generate Key">
+                <group invisible="generated_keys">
+                    <field name="count"/>
+                    <field name="days"/>
+                    <field name="note"/>
+                </group>
+                <group invisible="not generated_keys" string="Key baru">
+                    <field name="generated_keys" widget="text" nolabel="1" readonly="1"/>
+                    <div class="alert alert-warning" role="alert" colspan="2">
+                        Salin key ini sekarang. Key asli tidak bisa dilihat lagi setelah jendela ini ditutup.
+                    </div>
+                </group>
+                <footer>
+                    <button name="action_generate" type="object" string="Generate" class="btn-primary"
+                            invisible="generated_keys"/>
+                    <button string="Tutup" special="cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_keysystem_generate" model="ir.actions.act_window">
+        <field name="name">Generate Key</field>
+        <field name="res_model">keysystem.generate.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <!-- Menu -->
+    <menuitem id="menu_keysystem_root" name="Key System" sequence="90"/>
+    <menuitem id="menu_keysystem_keys" name="Key Lisensi" parent="menu_keysystem_root" action="action_keysystem_key" sequence="10"/>
+    <menuitem id="menu_keysystem_generate" name="Generate Key" parent="menu_keysystem_root" action="action_keysystem_generate" sequence="20"/>
+
+</odoo>
